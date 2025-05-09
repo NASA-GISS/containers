@@ -22,7 +22,8 @@ CMRUNDIR=/ModelE_Support/prod_runs
 
 # GCMSEARCHPATH - directory to search for gcm input files.
 # All necessary input files should be copied or linked to this directory.
-GCMSEARCHPATH=/prod_input_files
+# GCMSEARCHPATH=/prod_input_files # E2
+GCMSEARCHPATH=/hier_input_files # E3
 
 # EXECDIR - path to directory with modelE scripts and with some
 # executables. This directory should contain the scripts from modelE/exec.

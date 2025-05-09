@@ -1,23 +1,24 @@
-FROM ubuntu:24.04
+FROM oraclelinux:9
 
 LABEL authors="Ken Mankoff"
 LABEL maintainer="ken.mankoff@nasa.gov"
 
-# system environment
-ENV DEBIAN_FRONTEND=noninteractive
-
-RUN apt-get -y update && apt-get install -y --no-install-recommends --no-install-suggests \
-      gfortran \
+RUN dnf install -y epel-release \
+    && dnf config-manager --set-enabled ol9_codeready_builder \
+    && dnf makecache \
+    && dnf -y update && dnf install -y \
+      gcc-gfortran \
       gdb \
-      libopenmpi-dev \
-      libnetcdf-dev \
-      libpnetcdf-dev \
-      libnetcdff-dev \
+      openmpi \
+      openmpi-devel \
+      m4 \
+      netcdf-devel \
+      netcdf-fortran-devel \
       make \
-      wget \
-  && apt-get autoremove -y \
-  && apt-get clean -y \ 
-  && rm -rf /var/lib/apt/lists/*
+      wget
+#      \
+#  && dnf clean all \
+#  && rm -rf /var/cache/dnf
 
 RUN echo LANG="en_US.UTF-8" > /etc/default/locale
 
@@ -37,7 +38,7 @@ WORKDIR /home/user
 USER user
 
 COPY --chown=user:user modelErc .
-ENV MODELERC=/home/user/modelErc
+ENV MODELERC=/modelE/modelErc
 
 # CMD ["/usr/bin/bash", "--version"]
 CMD ["gfortran", "--version"]
