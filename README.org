@@ -22,14 +22,16 @@
 
 #+BEGIN_SRC bash :exports both
 docker build -t modele . # default Dockerfile with Ubuntu 22.04 base image
-docker build -t modele -f Dockerfile.oracle .  # Oracle 9 base image
+docker build -t modele -f Dockerfile.oracle_9 .  # Oracle 9 base image
+docker build -t modele -f Dockerfile.debian_trixie .  # Debian Trixie
 #+END_SRC
+
 
 *** Test
 
-+ Replace =$(pwd)/modelE= with your =/path/to/modelE= source code directory.
-+ Replace =${HOME}/data/ModelE_Support= with your =/path/to/Model_Support=.
-+ Replace =${HOME}/data/ModelE_Support/prod_input_files= with your =/path/to/prod_input_files=.
++ Set =${MODELE_SRC}= to your =/path/to/modelE= source code directory.
++ Set =${MODELE_SUPPORT}= to your =/path/to/ModelE_Support=.
++ Set =${GCMSEARCHPATH}= to your =/path/to/prod_input_files= (E2) or =/path/to/hier_input_files= (E3)
 
 #+begin_src bash :exports both
 # run it with default CMD
@@ -39,11 +41,18 @@ docker run -it modele
 docker run -it modele bash
 exit
 
+MODELE_SRC=${HOME}/projects/GISS/E3
+MODELE_SUPPORT=${HOME}/data/ModelE_Support
+GCMSEARCHPATH=${HOME}/data/ModelE_Support/hier_input_files
+
 #       --mount type=bind,src=${HOME},dst=/home/user \
+#       --mount type=bind,src=${GCMSEARCHPATH},dst=/prod_input_files E2
+#       --mount type=bind,src=${GCMSEARCHPATH},dst=/hier_input_files E3
+
 docker run -it --user $(id -u):$(id -g) \
-       --mount type=bind,src=$(pwd)/../modelE,dst=/modelE \
-       --mount type=bind,src=${HOME}/data/ModelE_Support,dst=/ModelE_Support \
-       --mount type=bind,src=${HOME}/data/ModelE_Support/prod_input_files,dst=/prod_input_files \
+       --mount type=bind,src=${MODELE_SRC},dst=/modelE \
+       --mount type=bind,src=${MODELE_SUPPORT},dst=/ModelE_Support \
+       --mount type=bind,src=${GCMSEARCHPATH},dst=/hier_input_files \
        modele bash
 ls -l /modelE
 ls -l /ModelE_Support
