@@ -21,7 +21,8 @@
 ** Build container
 
 #+BEGIN_SRC bash :exports both
-docker build -t modele .
+docker build -t modele . # default Dockerfile with Ubuntu 22.04 base image
+docker build -t modele -f Dockerfile.oracle .  # Oracle 9 base image
 #+END_SRC
 
 *** Test
@@ -68,8 +69,13 @@ exit
 *** Enter container
 
 #+begin_src screen
+
+MODELE_SRC=${HOME}/projects/GISS/E2.1_branch
+MODELE_SRC=${HOME}/projects/GISS/OpenME
+MODELE_SRC=$(pwd)/modelE
+
 docker run -it \
-       --mount type=bind,src=$(pwd)/modelE,dst=/modelE \
+       --mount type=bind,src=${MODELE_SRC},dst=/modelE \
        --mount type=bind,src=${HOME}/data/ModelE_Support,dst=/ModelE_Support \
        --mount type=bind,src=${HOME}/data/ModelE_Support/prod_input_files,dst=/prod_input_files \
        --user $(id -u):$(id -g) \
@@ -95,17 +101,21 @@ make rundeck RUNSRC=E1oM20 RUN=${RUNNAME} OVERWRITE=YES
 make clean RUN=${RUNNAME}
 
 # compile for debugging
+
 make -j setup RUN=${RUNNAME} COMPILE_WITH_TRAPS=YES EXTRA_FFLAGS="-g -O0 -fallow-argument-mismatch -I/usr/include/x86_64-linux-gnu " EXTRA_LFLAGS="-g -O0" | tee compile.out
 
 # compile for fast run
-make -j setup RUN=${RUNNAME} COMPILE_WITH_TRAPS=NO EXTRA_FFLAGS="-O2 -fallow-argument-mismatch -I/usr/include/x86_64-linux-gnu " EXTRA_LFLAGS="-O2" | tee compile.out
+make -j setup RUN=${RUNNAME} COMPILE_WITH_TRAPS=NO EXTRA_FFLAGS="-O2 -fallow-argument-mismatch -I/usr/include/x86_64-linux-gnu -I/usr/include/openmpi-x86_64 " EXTRA_LFLAGS="-O2" | tee compile.out
 #+end_src
 
 *** Run
 
 #+BEGIN_SRC bash :exports both :exports both :results verbatim
-../exec/runE ${RUNNAME} -cold-restart -np 8
+../exec/runE ${RUNNAME} -cold-restart -np 2
+(cd ${RUNNAME}; ./${RUNNAME}ln; gdb --args ${RUNNAME}.bin -i I -cold-restart) # debug
+# br model/solvers/TRIDIAG.f:40
 ../exec/runE ${RUNNAME} -np 8
+
 #+END_SRC
 
 ** Deploy for sharing
