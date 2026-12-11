@@ -1,214 +1,172 @@
 
 * Table of contents                               :toc_3:noexport:
-- [[#docker][Docker]]
-  - [[#build-container][Build container]]
-    - [[#test][Test]]
-  - [[#compile-and-run-modele][Compile and run modelE]]
-    - [[#e21_branch][E2.1_branch]]
-    - [[#e3][E3]]
-- [[#singularity][Singularity]]
-  - [[#one-time-setup-and-test][One time setup and test]]
-  - [[#running-a-simulation][Running a simulation]]
+- [[#introduction][Introduction]]
+- [[#build-image][Build image]]
+  - [[#build-docker-images-with-docker][Build docker images with docker]]
+  - [[#test][Test]]
+  - [[#push][Push]]
+  - [[#convert-docker-images-to-apptainer-sandboxes][Convert Docker images to Apptainer sandboxes]]
+- [[#compile-and-run-modele][Compile and run modelE]]
+  - [[#modelerc][modelErc]]
+  - [[#internal-manual-commands][Internal manual commands]]
+    - [[#enter-container][Enter container]]
+    - [[#compile][Compile]]
+    - [[#run][Run]]
+    - [[#debug][Debug]]
+  - [[#from-host][From host]]
+    - [[#compile-and-run-using-helper-scripts][Compile and run using helper scripts]]
+    - [[#compile-and-run-without-helper-scripts][Compile and run without helper scripts]]
+    - [[#run-with-rune][Run with runE]]
 
-* Docker
+* Introduction
 
-+ Instructions on using Docker to run ModelE
-+ The Docker container contains all the tools needed to compile and run ModelE such as  =gfortran=, =gdb=, =netcdf=, etc.
++ Instructions on using Docker or Apptainer (Singularity) to run ModelE
++ The images contain all the tools needed to compile and run ModelE including a compiler, =netcdf=, and debugging tools including =gdb= and =tmpi=.
 + ModelE source code and ModelE_Support (input files) are assumed to be on the host computer, and accessed via mount points.
 
-** Build container
+* Build image
+
+** Build docker images with docker
+
 
 #+BEGIN_SRC bash :exports both
-docker build -t modele -f Dockerfile.ubuntu_2204 . # Ubuntu 22.04 base image
-# docker tag local-image:tagname new-repo:tagname
-docker tag modele mankoff/modele:ubuntu_2204
+docker build -t modele -f Dockerfile.ifort-2021 .
+docker tag modele mankoff/modele:ifort
+#+END_SRC
 
-docker build -t modele -f Dockerfile.oracle_9 .  # Oracle 9 base image
-docker tag modele mankoff/modele:oracle_9
+** Test
 
-docker build -t modele -f Dockerfile.debian_trixie .  # Debian Trixie
-docker tag modele mankoff/modele:debian_trixie
+#+begin_src bash :exports both
+# run it with default CMD
+docker run -it mankoff/modele:ifort
 
-# Deploy for sharing
-# Note: TEST (see below) before push
+# run it with custom command
+docker run -it mankoff/modele:ifort bash -c "for i in \$(seq -w 10); do echo hello \$i; done"
+docker run -it mankoff/modele:ifort bash -c "mpirun -np 8 -genv I_MPI_PIN_DOMAIN=core hostname"
+
+# run interactively
+docker run -it mankoff/modele:ifort bash
+exit
+#+end_src
+
+** Push
+
++ Deploy for sharing
+
+#+BEGIN_SRC bash :exports both
 docker login -u "user" -p "pass" docker.io
-docker push mankoff/modele:ubuntu_2204
-docker push mankoff/modele:oracle_9
-docker push mankoff/modele:debian_trixie
+docker push mankoff/modele:ifort
 #+END_SRC
 
 + https://hub.docker.com/r/mankoff/modele
 
-*** Test
+** Convert Docker images to Apptainer sandboxes
 
-**** Basic test
+#+BEGIN_SRC bash
+module load singularity/4.3.0 # if on discover
+mkdir -p local/apptainer
 
-#+begin_src bash :exports both
-# run it with default CMD
-docker run -it mankoff/modele:debian_trixie
+# Build Apptainer sandbox from local Docker images
+singularity build --fix-perms --sandbox ~/local/apptainer/modelE_ifort docker-daemon://mankoff/modele:ifort
 
-# run it with custom command
-docker run -it mankoff/modele:debian_trixie gfortran --version
+# Build Apptainer sandbox from remote Docker images
+singularity build --fix-perms --sandbox ~/local/apptainer/modelE_ifort docker://mankoff/modele:ifort
+#+END_SRC
 
-# run interactively
-docker run -it mankoff/modele:debian_trixie bash
-exit
-#+end_src
+* Compile and run modelE
 
-**** ModelE environment
+** modelErc
 
-+ Set =${MODELE_SRC}= to your =/path/to/modelE= source code directory.
-+ Set =${MODELE_SUPPORT}= to your =/path/to/ModelE_Support=.
-+ Set =${GCMSEARCHPATH}= to your =/path/to/prod_input_files= (E2) or =/path/to/hier_input_files= (E3)
++ Expected at =~/.modelErc.apptainer=
++ Warning: COMPILER line needs to match compiler in the container
+  + =intel= if using =modelE_ifort=
+  + =ifx= etc. if using a different image
 
-+ Place your =${MODELERC}= config file in this source code directory (normally found in your home directory)
-  + Name it =modelErc= (no leading dot)
-  + Paths should expect:
-    + Source at =/modelE=
-    + ModelE_Support at =/ModelE_Support=
-    + input files at =/prod_input_files= (E2) or =/hier_input_files= (E3)
+#+BEGIN_SRC bash :exports results :results verbatim :wrap src bash
+cat ~/.modelErc.apptainer
+#+END_SRC
 
-Example =modelErc= file follows. Swap =GCMSEARCHPATH= if running E2 vs E3.
-#+BEGIN_EXAMPLE
+#+RESULTS:
+#+begin_src bash
+# This file (~/modelErc.apptainer) configures environment variables
+# for modelE for use with Docker or Apptainer images. Paths can be
+# anywhere on the host, but will be mounted internally with
+#
+#  --bind /pat/on/host:/path/in/container/
+#
+# Warning: links outside the container cannot be followed, so some
+# complex binds may be reqeuired so that links in hier_input_files
+# appear in the container.
+
+## Directory structure ##
 DECKS_REPOSITORY=/ModelE_Support/prod_decks
 CMRUNDIR=/ModelE_Support/prod_runs
-#GCMSEARCHPATH=/prod_input_files
-GCMSEARCHPATH=/hier_input_files
+GCMSEARCHPATH=/hier_input_files # E3
 EXECDIR=/ModelE_Support/exec
 SAVEDISK=/ModelE_Support/huge_space
-NETCDFHOME=/usr
-NETCDFLIBDIR=/usr/lib/x86_64-linux-gnu
 
-PNETCDFHOME=/usr
-PNETCDFLIBDIR=/usr/lib/x86_64-linux-gnu
-# FFLAGS="-I/usr/include/x86_64-linux-gnu" and OPTS_dd2d = NC_IO=PNETCDF in .R
-
+## External libraries ##
+NETCDFLIBDIR=/opt/io/lib
+# PnetCDF is NOT in the image
+# PNETCDFHOME=
+# PNETCDFLIBDIR=
 MPI=YES
-MPIDISTR=openmpi
-MPIDIR=/usr
-MPILIBDIR=/usr/lib/x86_64-linux-gnu/openmpi/lib
-MPIINCLUDEDIR=/usr/lib/x86_64-linux-gnu/openmpi/include/
+MPIDISTR=intel
+MPIDIR=/opt/intel/oneapi/mpi/latest
+MPILIBDIR=/opt/intel/oneapi/mpi/latest/lib
+MPIINCLUDEDIR=/opt/intel/oneapi/mpi/latest/include
 ABI=64
-COMPILER=gfortran
+COMPILER=intel
+
+## General User Preferences ##
 MAILTO=
 UMASK=022
 OVERWRITE=NO
 OUTPUT_TO_FILES=YES
 VERBOSE_OUTPUT=YES
-#+END_EXAMPLE
+#+end_src
 
+** Internal manual commands
 
-#+begin_src bash :exports both
-MODELE_SRC=${HOME}/projects/GISS/E3
+*** Enter container
+
+#+begin_src screen
+DECKDIR=$(pwd); [[ $(basename "$DECKDIR") == "decks" ]] || echo "ERROR not in decks folder"
+MODELE_SRC=$(readlink -f ${DECKDIR}/..)
+MODELE_SUPPORT=${HOME}/data/ModelE_Support
+GCMSEARCHPATH=${MODELE_SUPPORT}/hier_input_files
+RUNDIR_REAL=$(readlink -f ${DECKDIR}/${RUNNAME})
+
 MODELE_SUPPORT=${HOME}/data/ModelE_Support
 GCMSEARCHPATH=${HOME}/data/ModelE_Support/hier_input_files
 
-# on the host computer, copy your ${{MODELERC} file to the source folder where the container expects it
-cp ~/.modelErc ${MODELE_SRC}/modelErc
-
-#       --mount type=bind,src=${HOME},dst=/home/user \
-#       --mount type=bind,src=${GCMSEARCHPATH},dst=/prod_input_files E2
-#       --mount type=bind,src=${GCMSEARCHPATH},dst=/hier_input_files E3
-
-docker run -it --user $(id -u):$(id -g) \
-       --mount type=bind,src=${MODELE_SRC},dst=/modelE \
-       --mount type=bind,src=${MODELE_SUPPORT},dst=/ModelE_Support \
-       --mount type=bind,src=${GCMSEARCHPATH},dst=/hier_input_files \
-       mankoff/modele:debian_trixie bash
-ls -l /modelE
-ls -l /ModelE_Support
-echo $MODELERC
-ls -l $MODELERC
-exit
+export SINGULARITYENV_cmd="$cmd"   # or SINGULARITYENV_cmd on newer Singularity
+export SINGULARITYENV_MODELERC="/modelE/modelErc"   # or SINGULARITYENV_cmd on newer Singularity
+singularity \
+  exec \
+  --bind ${MODELE_SRC}:/modelE \
+  --bind ~/.modelErc.apptainer:/modelE/modelErc \
+  --bind ${MODELE_SUPPORT}:/ModelE_Support \
+  --bind ${GCMSEARCHPATH}/:/hier_input_files/ \
+  --bind ${RUNDIR_REAL}/:${RUNDIR_REAL} \
+  --bind ${MODELE_SUPPORT}/prod_input_files/:${HOME}/data/ModelE_Support/prod_input_files \
+  --compat \
+  --pwd "${RUNDIR_REAL}" \
+  ${HOME}/local/apptainer/modelE_ifort \
+  bash
 #+end_src
 
-** Compile and run modelE
-
-The example below are for local testing, off =discover=, where =docker= is installed. See section on =Singularity= for running on =discover=
-
-*** E2.1_branch
-**** Enter container
-
-#+begin_src screen
-
-MODELE_SRC=${HOME}/projects/GISS/E2.1_branch
-MODELE_SUPPORT=${HOME}/data/ModelE_Support
-GCMSEARCHPATH=${HOME}/data/ModelE_Support/prod_input_files
-
-docker run -it \
-       --mount type=bind,src=${MODELE_SRC},dst=/modelE \
-       --mount type=bind,src=${MODELE_SUPPORT},dst=/ModelE_Support \
-       --mount type=bind,src=${GCMSEARCHPATH},dst=/prod_input_files \
-       --user $(id -u):$(id -g) \
-       mankoff/modele:debian_trixie \
-       bash
-#+end_src
-
-**** Compile
-
-#+begin_src screen
-cd /modelE/decks/
-
-# 8x10 lat x lon; no ocean; model month takes O(minute)
-RUNNAME=docker_test01
-make rundeck RUNSRC=E1oM20 RUN=${RUNNAME} OVERWRITE=YES
-# fetch input files for this run
-../exec/get_input_data -w ${RUNNAME} /ModelE_Support/prod_input_files/
-
-# # 4x5 lat x lon; ocean; model month takes 10x longer
-# RUNNAME=docker_test02
-# make rundeck RUNSRC=E1oM20 RUN=${RUNNAME}
-
-make clean RUN=${RUNNAME}
-
-# compile for debugging
-
-make -j setup RUN=${RUNNAME} COMPILE_WITH_TRAPS=YES EXTRA_FFLAGS="-g -O0 -fallow-argument-mismatch -I/usr/include/x86_64-linux-gnu " EXTRA_LFLAGS="-g -O0" > >(tee ${RUNNAME}.compile.out) 2> >(tee ${RUNNAME}.compile.err >&2); mv ${RUNNAME}.compile.{out,err} ${RUNNAME}/
-
-# compile for fast run
-make -j setup RUN=${RUNNAME} COMPILE_WITH_TRAPS=NO EXTRA_FFLAGS="-O2 -fallow-argument-mismatch -I/usr/include/x86_64-linux-gnu -I/usr/include/openmpi-x86_64 " EXTRA_LFLAGS="-O2" > >(tee ${RUNNAME}.compile.out) 2> >(tee ${RUNNAME}.compile.err >&2); mv ${RUNNAME}.compile.{out,err} ${RUNNAME}/
-#+end_src
-
-**** Run
-
-#+BEGIN_SRC bash :exports both :exports both :results verbatim
-../exec/runE ${RUNNAME} -cold-restart -np 2
-# Should see: Run docker_test01 completed successfully
-
-# debug
-(cd ${RUNNAME}; ./${RUNNAME}ln; gdb --args ${RUNNAME}.bin -i I -cold-restart) # debug
-# br model/solvers/TRIDIAG.f:40
-
-../exec/runE ${RUNNAME} -np 8
-#+END_SRC
-
-*** E3
-**** Enter container
-
-#+begin_src screen
-MODELE_SRC=${HOME}/projects/GISS/E3
-MODELE_SUPPORT=${HOME}/data/ModelE_Support
-GCMSEARCHPATH=${HOME}/data/ModelE_Support/hier_input_files
-
-docker run -it \
-       --mount type=bind,src=${MODELE_SRC},dst=/modelE \
-       --mount type=bind,src=${MODELE_SUPPORT},dst=/ModelE_Support \
-       --mount type=bind,src=${GCMSEARCHPATH},dst=/hier_input_files \
-       --user $(id -u):$(id -g) \
-       mankoff/modele:debian_trixie \
-       bash
-#+end_src
-
-**** Compile
+*** Compile
 
 #+begin_src screen
 cd /modelE/decks/
 
 # compile rdex
-(cd ../rdex && gfortran rdex.f90 -o rdex && cp rdex /ModelE_Support/exec)
+# (cd ../rdex && ifx rdex.f90 -o rdex && cp rdex /ModelE_Support/exec)
 
-RUNNAME=docker_E3_001
+RUNNAME=E3_001
 
+## might have to do this step outside the container
 make rundeck RUNSEEDS=AOLite,year2000 RUN=${RUNNAME} OVERWRITE=YES
 
 # fetch input files for this run
@@ -219,161 +177,103 @@ make clean RUN=${RUNNAME}
 
 # compile for debugging
 
-make -j setup RUN=${RUNNAME} COMPILE_WITH_TRAPS=YES EXTRA_FFLAGS="-g -O0 -fallow-argument-mismatch -I/usr/include/x86_64-linux-gnu " EXTRA_LFLAGS="-g -O0"  > >(tee ${RUNNAME}.compile.out) 2> >(tee ${RUNNAME}.compile.err >&2); mv ${RUNNAME}.compile.{out,err} ${RUNNAME}/
+make -j setup RUN=${RUNNAME} COMPILE_WITH_TRAPS=YES EXTRA_FFLAGS="-g -O0 -traceback -fpe0 -I/opt/io/include -gdwarf-4 -debug minimal -diag-disable=10448 " EXTRA_LFLAGS="-g -O0"  > >(tee ${RUNNAME}.compile.out) 2> >(tee ${RUNNAME}.compile.err >&2); mv ${RUNNAME}.compile.{out,err} ${RUNNAME}/
 
 # compile for fast run
-make -j setup RUN=${RUNNAME} COMPILE_WITH_TRAPS=NO EXTRA_FFLAGS="-O2 -fallow-argument-mismatch -I/usr/include/x86_64-linux-gnu -I/usr/include/openmpi-x86_64 " EXTRA_LFLAGS="-O2" > >(tee ${RUNNAME}.compile.out) 2> >(tee ${RUNNAME}.compile.err >&2); mv ${RUNNAME}.compile.{out,err} ${RUNNAME}/
+make -j setup RUN=${RUNNAME} COMPILE_WITH_TRAPS=NO EXTRA_FFLAGS="-O2 -I/opt/io/include " EXTRA_LFLAGS="-O2" > >(tee ${RUNNAME}.compile.out) 2> >(tee ${RUNNAME}.compile.err >&2); mv ${RUNNAME}.compile.{out,err} ${RUNNAME}/
 #+end_src
 
-**** Run
+*** Run
 
 #+BEGIN_SRC bash :exports both :exports both :results verbatim
-../exec/runE ${RUNNAME} -cold-restart -np 2
+../exec/runE ${RUNNAME} -cold-restart -np 8
 # Should see: Run docker_E3_001 completed successfully
 
-# debug
-(cd ${RUNNAME}; ./${RUNNAME}ln; gdb --args ${RUNNAME}.bin -i I -cold-restart) # debug
-# br model/solvers/TRIDIAG.f:40
-
+# run longer...
 ../exec/runE ${RUNNAME} -np 8
 #+END_SRC
 
-* Singularity
+*** TODO Debug
 
-+ https://www.nccs.nasa.gov/nccs-users/instructional/containers
+#+BEGIN_SRC bash :exports both :exports both :results verbatim
+# debug single process
+(cd ${RUNNAME}; ./${RUNNAME}ln; gdb --args ${RUNNAME}.bin -i I -cold-restart) # debug
+br model/OCNDYN.f:134
+br model/LANDICE_DRV.f:97
 
-+ You cannot run docker on =discover=, but you can run docker images using =singularity=.
-+ =singularity= is like docker but for HPC systems
+# debug multi process
+pkill tmux; (cd ${RUNNAME}; ./${RUNNAME}ln; mpich=1 tmpi 8 gdb --args ${RUNNAME}.bin -i I -cold-restart)
+br model/LANDICE_DRV.f:97
+#+END_SRC
 
-Pulling down VMs can take some space, don't do it in =~/=
+#+RESULTS:
 
-#+begin_src bash :exports both :results verbatim
-cd ${NOBACKUP}
-export SINGULARITY_CACHEDIR="${NOBACKUP}/.singularity"
-export SINGULARITY_TMPDIR="${NOBACKUP}/.singularity"
-#+end_src
+** From host
 
-** One time setup and test
-:PROPERTIES:
-:ID:       3hh94du0nnk0
-:END:
+*** Compile and run using helper scripts
 
-On a login node.
+Compile
+#+BEGIN_SRC bash
+# from Decks folder
+export RUNNAME=E3_002
+make rundeck RUNSEEDS=AOLite,year2000 RUN=${RUNNAME} OVERWRITE=YES
+eecompile.sh singularity fast
+#+END_SRC
 
-WARNING: When mounting =/hier_input_files=, links therein need to be resolved *inside* the singularity container. So a file that appears as =/hier_input_files/foo= but is actually a link to =/discover/nobackup/user/path/to/bar.nc= needs to have =/discover/nobackup/user/path/to= accessible from inside the container. Hence, several hard-coded =bind= options are used below.
+Run
+#+BEGIN_SRC bash
+sbatch --job-name=${RUNNAME} eesubmit.sh ${RUNNAME}
+#+END_SRC
 
-#+begin_src bash :exports both :results verbatim
-module load singularity/4.3.0
+*** Compile and run without helper scripts
 
-mkdir -p local/singularity
-singularity build --sandbox local/singularity/modelE_debian_trixie docker://mankoff/modele:debian_trixie
-# singularity build --sandbox local/singularity/modelE_ubuntu2204 docker://mankoff/modele:ubuntu_2204
-
-MODELE_SRC=${HOME}/projects/GISS/E3.1
+#+begin_src screen
+DECKDIR=$(pwd); [[ $(basename "$DECKDIR") == "decks" ]] || echo "ERROR not in decks folder"
+MODELE_SRC=$(readlink -f ${DECKDIR}/..)
 MODELE_SUPPORT=${HOME}/data/ModelE_Support
-GCMSEARCHPATH=${MODELE_SUPPORT}/hier_input_files/
+GCMSEARCHPATH=${MODELE_SUPPORT}/hier_input_files
+RUNDIR_REAL=$(readlink -f ${DECKDIR}/${RUNNAME})
 
-cp ~/modelErc.singularity ${MODELE_SRC}/modelErc
+RUNNAME=E3_003
+ make rundeck RUNSEEDS=AOLite,year2000 RUN=${RUNNAME} OVERWRITE=YES
 
-singularity exec \
-  --compat \
-  --bind ${HOME}/projects/GISS/tmp/:/gpfsm \
+cmd=" \
+   make -j setup RUN=${RUNNAME} \
+   COMPILE_WITH_TRAPS=NO EXTRA_FFLAGS=\"-O2  -I/opt/io/include \" \
+   EXTRA_LFLAGS=\"-O2\" \
+   > >(tee ${RUNNAME}.compile.out) \
+   2> >(tee ${RUNNAME}.compile.err >&2); \
+   mv ${RUNNAME}.compile.{out,err} ${RUNNAME}/"
+
+export SINGULARITYENV_cmd="$cmd"   # or SINGULARITYENV_cmd on newer Singularity
+export SINGULARITYENV_MODELERC="/modelE/modelErc"   # or SINGULARITYENV_cmd on newer Singularity
+singularity \
+  exec \
   --bind ${MODELE_SRC}:/modelE \
+  --bind ~/.modelErc.apptainer:/modelE/modelErc \
   --bind ${MODELE_SUPPORT}:/ModelE_Support \
   --bind ${GCMSEARCHPATH}/:/hier_input_files/ \
-  --bind /discover/nobackup/mkelley5/prod_input_files:/discover/nobackup/mkelley5/prod_input_files \
-  --bind /discover/nobackup/projects/giss/prod_input_files/:/discover/nobackup/projects/giss/prod_input_files/ \
-  --bind /discover/nobackup/projects/giss_ana/pub/Ent_TBM/EntGVSD/entgvsd_v1/entgvsd_v1.1/2HX2/soilalbedo/fill/:/discover/nobackup/projects/giss_ana/pub/Ent_TBM/EntGVSD/entgvsd_v1/entgvsd_v1.1/2HX2/soilalbedo/fill/ \
-  $(pwd)/local/singularity/modelE_debian_trixie \
-  bash
-
-cd /modelE/decks
-RUNNAME=singularity_E3_001
-
-make rundeck RUNSEEDS=AOLite,year2000 RUN=${RUNNAME} OVERWRITE=YES
-
-make clean RUN=${RUNNAME}
-
-make -j setup RUN=${RUNNAME} COMPILE_WITH_TRAPS=NO EXTRA_FFLAGS="-g -O0 -fallow-argument-mismatch -I/usr/include/x86_64-linux-gnu " EXTRA_LFLAGS="-g -O0" > >(tee ${RUNNAME}.compile.out) 2> >(tee ${RUNNAME}.compile.err >&2); mv ${RUNNAME}.compile.{out,err} ${RUNNAME}/
-
-# run...
-../exec/runE ${RUNNAME} -cold-restart -np 2 # login node, only 1 hour and 2 cores.
-
-# debug
-(cd ${RUNNAME}; ./${RUNNAME}ln; gdb --args ${RUNNAME}.bin -i I -cold-restart)
+  --bind ${MODELE_SUPPORT}/prod_input_files/:${HOME}/data/ModelE_Support/prod_input_files \
+  --compat \
+  --pwd /modelE/decks \
+  ${HOME}/local/apptainer/modelE_ifort \
+  bash -c 'eval "${cmd}"'
 #+end_src
 
-Example =${modelErc}= file:
-#+BEGIN_EXAMPLE
-DECKS_REPOSITORY=/ModelE_Support/prod_decks
-CMRUNDIR=/ModelE_Support/prod_runs
-#GCMSEARCHPATH=/prod_input_files
-GCMSEARCHPATH=/hier_input_files         
-EXECDIR=/ModelE_Support/exec         
-SAVEDISK=/ModelE_Support/huge_space
+*** Run with runE
 
-NETCDFHOME=/usr         
-NETCDFLIBDIR=/usr/lib/x86_64-linux-gnu         
-
-MPI=YES         
-MPIDISTR=openmpi         
-MPIDIR=/usr         
-MPILIBDIR=/usr/lib/x86_64-linux-gnu/openmpi/lib         
-MPIINCLUDEDIR=/usr/lib/x86_64-linux-gnu/openmpi/include/         
-ABI=64         
-COMPILER=gfortran         
-MAILLOT=          
-UMASK=022         
-OVERWRITE=YES         
-OUTPUT_TO_FILES=YES         
-VERBOSE_OUTPUT=YES         
-#+END_EXAMPLE
-
-
-** Running a simulation
-
-See [[id:3hh94du0nnk0][One time setup and test]] first.
-
-TODO
-
-#+begin_src bash :exports both :results verbatim
-xalloc_debug # enter an interactive debug node
-
-module load singularity/4.3.0
-
-mkdir -p local/singularity
-singularity build --sandbox local/singularity/modelE_debian_trixie docker://mankoff/modele:debian_trixie
-# singularity build --sandbox local/singularity/modelE_ubuntu2204 docker://mankoff/modele:ubuntu_2204
-
-MODELE_SRC=${HOME}/projects/GISS/E3.1
-MODELE_SUPPORT=${HOME}/data/ModelE_Support
-GCMSEARCHPATH=${MODELE_SUPPORT}/hier_input_files/
-
-cp ~/modelErc.singularity ${MODELE_SRC}/modelErc
-
-singularity exec \
-  --compat \
-  --bind ${HOME}/projects/GISS/tmp/:/gpfsm \
+#+BEGIN_SRC bash :exports both :exports both :results verbatim
+cmd="../exec/runE ${RUNNAME} -cold-restart -np 8"
+export SINGULARITYENV_cmd="$cmd"   # or SINGULARITYENV_cmd on newer Singularity
+singularity \
+  exec \
   --bind ${MODELE_SRC}:/modelE \
+  --bind ~/.modelErc.apptainer:/modelE/modelErc \
   --bind ${MODELE_SUPPORT}:/ModelE_Support \
   --bind ${GCMSEARCHPATH}/:/hier_input_files/ \
-  --bind /discover/nobackup/mkelley5/prod_input_files:/discover/nobackup/mkelley5/prod_input_files \
-  --bind /discover/nobackup/projects/giss/prod_input_files/:/discover/nobackup/projects/giss/prod_input_files/ \
-  --bind /discover/nobackup/projects/giss_ana/pub/Ent_TBM/EntGVSD/entgvsd_v1/entgvsd_v1.1/2HX2/soilalbedo/fill/:/discover/nobackup/projects/giss_ana/pub/Ent_TBM/EntGVSD/entgvsd_v1/entgvsd_v1.1/2HX2/soilalbedo/fill/ \
-  $(pwd)/local/singularity/modelE_debian_trixie \
-  bash
-
-cd /modelE/decks
-RUNNAME=singularity_E3_001
-
-make rundeck RUNSEEDS=AOLite,year2000 RUN=${RUNNAME} OVERWRITE=YES
-
-make clean RUN=${RUNNAME}
-
-make -j setup RUN=${RUNNAME} COMPILE_WITH_TRAPS=NO EXTRA_FFLAGS="-g -O0 -fallow-argument-mismatch -I/usr/include/x86_64-linux-gnu " EXTRA_LFLAGS="-g -O0" > >(tee ${RUNNAME}.compile.out) 2> >(tee ${RUNNAME}.compile.err >&2); mv ${RUNNAME}.compile.{out,err} ${RUNNAME}/
-
-# run...
-../exec/runE ${RUNNAME} -cold-restart -np 88
-../exec/runE ${RUNNAME} -np 88
-#+end_src
-
+  --bind ${MODELE_SUPPORT}/prod_input_files/:${HOME}/data/ModelE_Support/prod_input_files \
+  --compat \
+  --pwd /modelE/decks \
+  ${HOME}/local/apptainer/modelE_ifort \
+  bash -c 'eval "${cmd}"'
+#+END_SRC

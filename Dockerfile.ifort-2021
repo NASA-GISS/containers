@@ -1,0 +1,118 @@
+FROM intel/hpckit:2024.2.1-0-devel-rockylinux9
+
+ARG PREFIX=/opt/io
+ARG HDF5_VER=1.14.6
+ARG NETCDF_C_VER=4.9.3
+ARG NETCDF_F_VER=4.6.2
+
+RUN for f in /etc/yum.repos.d/*.repo; do \
+      case "$f" in \
+        *[Rr]ocky*) ;; \
+        *) sed -i 's/^enabled *= *1/enabled=0/' "$f" ;; \
+      esac; \
+    done \
+ && dnf -y install dnf-plugins-core epel-release \
+ && dnf config-manager --set-enabled crb \
+ && dnf -y install \
+      gdb cmake make autoconf automake libtool \
+      zlib-devel libaec-devel libzstd-devel \
+      libcurl-devel \
+      tar gzip bzip2 xz diffutils file which \
+      tmux \
+ && dnf clean all
+
+RUN curl -fsSL https://raw.githubusercontent.com/Azrael3000/tmpi/master/tmpi \
+      -o /usr/local/bin/tmpi \
+ && chmod +x /usr/local/bin/tmpi \
+ && printf '%s\n' \
+      'set -g mouse on' \
+      > /etc/tmux.conf
+
+RUN dnf -y install \
+      gcc gcc-c++ make texinfo \
+      gmp-devel mpfr-devel ncurses-devel readline-devel \
+      expat-devel xz-devel python3-devel \
+ && dnf clean all
+
+ENV CC=mpiicx \
+    CXX=mpiicpx \
+    FC=mpiifort \
+    F77=mpiifort \
+    PREFIX=${PREFIX} \
+    PATH=${PREFIX}/bin:${PATH} \
+    LD_LIBRARY_PATH=${PREFIX}/lib:${LD_LIBRARY_PATH} \
+    HDF5_PLUGIN_PATH=${PREFIX}/lib/plugin \
+    CPPFLAGS="-I${PREFIX}/include" \
+    LDFLAGS="-L${PREFIX}/lib -Wl,-rpath,${PREFIX}/lib"
+
+WORKDIR /tmp/build
+
+# 1. Parallel HDF5
+RUN mkdir hdf5 \
+ && curl -fsSL "https://github.com/HDFGroup/hdf5/archive/refs/tags/hdf5_${HDF5_VER}.tar.gz" \
+    | tar -xz --strip-components=1 -C hdf5 \
+ && cd hdf5 \
+ && ./configure \
+      --prefix="${PREFIX}" \
+      --enable-parallel \
+      --enable-hl \
+      --enable-shared \
+      --disable-static \
+      --with-zlib \
+      --with-szlib \
+      --with-default-plugindir="${HDF5_PLUGIN_PATH}" \
+ && make -j"$(nproc)" \
+ && make install \
+ && cd /tmp/build && rm -rf hdf5
+
+# 2. NetCDF-C
+RUN mkdir netcdf-c \
+ && curl -fsSL "https://github.com/Unidata/netcdf-c/archive/refs/tags/v${NETCDF_C_VER}.tar.gz" \
+    | tar -xz --strip-components=1 -C netcdf-c \
+ && cd netcdf-c \
+ && ./configure \
+      --prefix="${PREFIX}" \
+      --enable-netcdf-4 \
+      --enable-parallel4 \
+      --enable-shared \
+      --disable-static \
+      --disable-byterange \
+      --disable-libxml2 \
+      --with-plugin-dir="${HDF5_PLUGIN_PATH}" \
+ && make -j"$(nproc)" \
+ && make install \
+ && cd /tmp/build && rm -rf netcdf-c
+
+# 3. NetCDF-Fortran
+RUN mkdir netcdf-fortran \
+ && curl -fsSL "https://github.com/Unidata/netcdf-fortran/archive/refs/tags/v${NETCDF_F_VER}.tar.gz" \
+    | tar -xz --strip-components=1 -C netcdf-fortran \
+ && cd netcdf-fortran \
+ && { ./configure \
+      --prefix="${PREFIX}" \
+      --enable-shared \
+      --disable-static \
+    || { tail -n 80 config.log; exit 1; }; } \
+ && make -j"$(nproc)" \
+ && make install \
+ && cd / && rm -rf /tmp/build
+
+RUN echo LANG="en_US.UTF-8" > /etc/default/locale
+
+ENV LANGUAGE=en_US.UTF-8
+ENV LANG=C
+ENV LC_ALL=C
+ENV LC_CTYPE=C
+
+ENV SHELL=/bin/bash
+
+# create a user
+RUN useradd --create-home user && chmod a+rwx /home/user
+ENV HOME="/home/user"
+WORKDIR /home/user
+
+# switch the user
+USER user
+
+# CMD ["/usr/bin/bash", "--version"]
+CMD ["ifort", "--version"]

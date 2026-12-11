@@ -1,121 +1,37 @@
-
-# This file configures environment variables for modelE.
-
-# It is designed for use with Docker, where the ModelE_Support folder that
-# you maintain on the host computer at /path/to/host/ModelE_Support is
-# mounted in Docker at the root folder (i.e /ModelE_Support). This is done with
-# the following option when running Docker:
+# This file (~/modelErc.apptainer) configures environment variables
+# for modelE for use with Docker or Apptainer images. Paths can be
+# anywhere on the host, but will be mounted internally with
 #
-# --mount type=bind,src=/path/to/host/ModelE_Support,dst=/ModelE_Support
+#  --bind /pat/on/host:/path/in/container/
 #
+# Warning: links outside the container cannot be followed, so some
+# complex binds may be reqeuired so that links in hier_input_files
+# appear in the container.
 
 ## Directory structure ##
-
-# DECKS_REPOSITORY - a directory for permanenet storage of run info.
-# All rundecks that you create will be copied to this directory. 
 DECKS_REPOSITORY=/ModelE_Support/prod_decks
-
-# CMRUNDIR - directory to which all run directories will be linked.
-# This directory will be searched by most scripts for locations of 
-# specific runs.
 CMRUNDIR=/ModelE_Support/prod_runs
-
-# GCMSEARCHPATH - directory to search for gcm input files.
-# All necessary input files should be copied or linked to this directory.
-# GCMSEARCHPATH=/prod_input_files # E2
 GCMSEARCHPATH=/hier_input_files # E3
-
-# EXECDIR - path to directory with modelE scripts and with some
-# executables. This directory should contain the scripts from modelE/exec.
 EXECDIR=/ModelE_Support/exec
-
-# SAVEDISK - a directory where all run directories (which will contain
-# all output files such as rsf, acc etc.) will be created. This should
-# be big enough to accomodate all model output.
 SAVEDISK=/ModelE_Support/huge_space
 
 ## External libraries ##
-
-# Some of these options can be provided by environment modules (if you 
-# use them). Specify here only what is necessary. Options specified 
-# here will overwrite options proviided by environment modules.
-
-# NETCDFHOME - path to location of netcdf installation directory. 
-# NETCDFHOME=/opt/netcdf/3.6.3
-NETCDFHOME=/usr
-NETCDFLIBDIR=/usr/lib/x86_64-linux-gnu
-PNETCDFHOME=/usr
-PNETCDFLIBDIR=/usr/lib/x86_64-linux-gnu
-
-# MPI - set to YES if you want to compile the model for parallel 
-# execution on multiple CPU cores. Keep in mind, that functional 
-# MPI library should be installed on your computer and its type 
-# and location should be specified below.
-# This option can be overwritten from the compile line.
+NETCDFHOME=/opt/io
+NETCDFLIBDIR=/opt/io/lib
+# PnetCDF is NOT in the image
+# PNETCDFHOME=
+# PNETCDFLIBDIR=
 MPI=YES
-
-# MPIDISTR - the MPI distribution you are using. Currently supported 
-# distributions are: 'intel, 'openmpi', 'mpich2', 'mvapich2', 'SCALI',
-# 'mpt' 
-MPIDISTR=openmpi
-
-# MPIDIR - path to the MPI installation directory. (Needs to be set
-# only if compiler can't find correct MPI library and include files by
-# default)
-MPIDIR=/usr
-
-# MPILIBDIR - path to the location of MPI library. Set it only if 
-# it is different from the default $MPIDIR/lib
-MPILIBDIR=/usr/lib/x86_64-linux-gnu/openmpi/lib
-
-# MPIINCLUDEDIR - path to location of MPI include files. Set it only
-# if it is different from the default $MPIDIR/include
-MPIINCLUDEDIR=/usr/lib/x86_64-linux-gnu/openmpi/include/
-
-# ESMF5_DIR - path to the installation directory of ESMF (version 5)
-# library. (Required only for Cubed Sphere simulations)
-# ESMF5_DIR=
-
-# ESMF_BOPT - optimization level of ESMF library. (Should only be used
-# togeteher with ESMF5_DIR)
-# ESMF_BOPT=O
-
-## Architecture and compiler
-
-# ABI - Application Binary Interfaces. This variable specifies the
-# architecture you are using. The valid values are '64' and '32'. 
-# On most modern systems you should use '64'. Use '32' if your
-# hardware or compiler support only 32-bit binaries.
+MPIDISTR=intel
+MPIDIR=/opt/intel/oneapi/mpi/latest
+MPILIBDIR=/opt/intel/oneapi/mpi/latest/lib
+MPIINCLUDEDIR=/opt/intel/oneapi/mpi/latest/include
 ABI=64
-
-# COMPILER - specifies the Fortran compiler you are using. Currently
-# only 'intel' and 'gfortran' are supported. ('nag' has partial
-# support on development branch.) If you are using Modules for
-# Environment Management, then this variable may already be set in the
-# environment. In this case you don't need to set it here.
-COMPILER=gfortran
+COMPILER=intel
 
 ## General User Preferences ##
-
-# MAILTO - email address of the user. When the program ends/crashes
-# all notifications will be sent to this address. Leave empty 
-# or unset if you don't want to receive these emails
 MAILTO=
-
-# UMASK - the value of 'umask' you want to use for model runs. The files
-# inside the run directory will have permissions set according to this
-# mask.
 UMASK=022
-
-# OVERWRITE - can "gmake rundeck" overwrite files already in repository?
-# (i.e. in the directory DECKS_REPOSITORY)
 OVERWRITE=NO
-
-# OUTPUT_TO_FILES - if set to YES all errors and warnings will be sent
-# to files with the names <source_name>.ERR
 OUTPUT_TO_FILES=YES
-
-# VERBOSE_OUTPUT - if set to YES gmake will show compilation commands
-# and some other information. Otherwise most of the output will be
-# suppressed
 VERBOSE_OUTPUT=YES
