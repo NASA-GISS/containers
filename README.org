@@ -15,12 +15,10 @@
     - [[#compile-and-run-using-helper-scripts][Compile and run using helper scripts]]
     - [[#compile-and-run-without-helper-scripts][Compile and run without helper scripts]]
     - [[#run-with-rune][Run with runE]]
-- [[#discover-notes][Discover notes]]
-- [[#singularity][Singularity]]
 
 * Introduction
 
-+ Instructions on using Docker or Apptainer (Singularity) to run ModelE
++ Instructions on using Docker or Apptainer to run ModelE
 + The images contain all the tools needed to compile and run ModelE including a compiler, =netcdf=, and debugging tools including =gdb= and =tmpi=.
 + ModelE source code and ModelE_Support (input files) are assumed to be on the host computer, and accessed via mount points.
 
@@ -32,19 +30,15 @@ Pulling down images takes space, don't do it in =~/=
 
 #+begin_src bash :exports both :results verbatim
 cd ${NOBACKUP}
-export SINGULARITY_CACHEDIR="${NOBACKUP}/.singularity"
-export SINGULARITY_TMPDIR="${NOBACKUP}/.singularity"
+export APPTAINER_CACHEDIR="${NOBACKUP}/.apptainer"
+export APPTAINER_TMPDIR="${NOBACKUP}/.apptainer"
 #+end_src
 
 + In the code below =~/local= is a folder symlinked to a location with no quota issues.
 
-+ WARNING: When mounting =/hier_input_files=, links therein need to be resolved *inside* the singularity container. So a file that appears as =/hier_input_files/foo= but is actually a link to =/discover/nobackup/user/path/to/bar.nc= needs to have =/discover/nobackup/user/path/to= accessible from inside the container. Hence, several hard-coded =bind= options are used below.
++ WARNING: When mounting =/hier_input_files=, links therein need to be resolved *inside* the apptainer container. So a file that appears as =/hier_input_files/foo= but is actually a link to =/discover/nobackup/user/path/to/bar.nc= needs to have =/discover/nobackup/user/path/to= accessible from inside the container. Hence, several hard-coded =bind= options are used below.
 
-Access singularity on discover with,
-
-#+begin_src bash :exports both :results verbatim
-module load singularity/4.3.0
-#+end_src
++ Install Apptainer in user-space. Optionally, access singularity on discover with, =module load singularity/4.3.0= and replace all 'apptainer' strings with 'singularity' strings in this document.
 
 * Build image
 
@@ -64,25 +58,24 @@ docker push mankoff/modele:gfortran14
 and then convert to Apptainer
 
 #+BEGIN_SRC bash
-module load singularity/4.3.0 # if on discover
 mkdir -p ~/local/VM
 
 # Build Apptainer sandbox from local Docker images
-singularity build --fix-perms --sandbox ~/local/VM/modelE_gfortran14 docker-daemon://mankoff/modele:gfortran14
+apptainer build --fix-perms --sandbox ~/local/VM/modelE_gfortran14 docker-daemon://mankoff/modele:gfortran14
 
 # Build Apptainer sandbox from remote Docker images
-singularity build --fix-perms --sandbox ~/local/VM/modelE_gfortran14 docker://mankoff/modele:gfortran14
+apptainer build --fix-perms --sandbox ~/local/VM/modelE_gfortran14 docker://mankoff/modele:gfortran14
 #+END_SRC
 
 ** Test
 
 #+begin_src bash :exports both
-singularity exec ~/local/VM/modelE_gfortran14 gfortran --version
+apptainer exec ~/local/VM/modelE_gfortran14 gfortran --version
 
-singularity exec ~/local/VM/modelE_gfortran14 bash -c "mpirun -np 8 hostname"
+apptainer exec ~/local/VM/modelE_gfortran14 bash -c "mpirun -np 8 hostname"
 
 # Enter the container, work interactively
-singularity exec ~/local/VM/modelE_gfortran14 bash
+apptainer exec ~/local/VM/modelE_gfortran14 bash
 echo $MODELERC
 pwd
 ls
@@ -159,8 +152,8 @@ RUNDIR_REAL=$(readlink -f ${DECKDIR}/${RUNNAME})
 MODELE_SUPPORT=${HOME}/data/ModelE_Support
 GCMSEARCHPATH=${HOME}/data/ModelE_Support/hier_input_files
 
-export SINGULARITYENV_cmd="$cmd"   # or SINGULARITYENV_cmd on newer Singularity
-singularity \
+export APPTAINERENV_cmd="$cmd"
+apptainer \
   exec \
   --bind ${MODELE_SRC}:/modelE \
   --bind ~/.modelErc.apptainer:/modelE/modelErc \
@@ -205,7 +198,7 @@ make -j setup RUN=${RUNNAME} COMPILE_WITH_TRAPS=NO EXTRA_FFLAGS="-O2 -fallow-arg
 ../exec/runE ${RUNNAME} -np 8
 #+END_SRC
 
-*** TODO Debug
+*** Debug
 
 #+BEGIN_SRC bash :exports both :exports both :results verbatim
 # debug single process
@@ -231,7 +224,7 @@ Compile
 # from Decks folder
 export RUNNAME=E3_002
 make rundeck RUNSEEDS=AOLite,year2000 RUN=${RUNNAME} OVERWRITE=YES
-eecompile.sh singularity fast
+eecompile.sh apptainer fast
 #+END_SRC
 
 Run
@@ -249,7 +242,7 @@ GCMSEARCHPATH=${MODELE_SUPPORT}/hier_input_files
 RUNDIR_REAL=$(readlink -f ${DECKDIR}/${RUNNAME})
 
 RUNNAME=E3_003
- make rundeck RUNSEEDS=AOLite,year2000 RUN=${RUNNAME} OVERWRITE=YES
+make rundeck RUNSEEDS=AOLite,year2000 RUN=${RUNNAME} OVERWRITE=YES
 
 cmd=" \
    make -j setup RUN=${RUNNAME} \
@@ -259,9 +252,8 @@ cmd=" \
    2> >(tee ${RUNNAME}.compile.err >&2); \
    mv ${RUNNAME}.compile.{out,err} ${RUNNAME}/"
 
-export SINGULARITYENV_cmd="$cmd"   # or SINGULARITYENV_cmd on newer Singularity
-export SINGULARITYENV_MODELERC="/modelE/modelErc"   # or SINGULARITYENV_cmd on newer Singularity
-singularity \
+export APPTAINERENV_cmd="$cmd"
+apptainer \
   exec \
   --bind ${MODELE_SRC}:/modelE \
   --bind ~/.modelErc.apptainer:/modelE/modelErc \
@@ -278,8 +270,8 @@ singularity \
 
 #+BEGIN_SRC bash :exports both :exports both :results verbatim
 cmd="../exec/runE ${RUNNAME} -cold-restart -np 8"
-export SINGULARITYENV_cmd="$cmd"   # or SINGULARITYENV_cmd on newer Singularity
-singularity \
+export APPTAINERENV_cmd="$cmd"   # or APPTAINERENV_cmd on newer Apptainer
+apptainer \
   exec \
   --bind ${MODELE_SRC}:/modelE \
   --bind ~/.modelErc.apptainer:/modelE/modelErc \
@@ -291,62 +283,3 @@ singularity \
   ${HOME}/local/VM/modelE_gfortran14 \
   bash -c 'eval "${cmd}"'
 #+END_SRC
-
-* Discover notes
-
-* Singularity
-
-+ https://www.nccs.nasa.gov/nccs-users/instructional/containers
-
-Pulling down images takes space, don't do it in =~/=
-
-#+begin_src bash :exports both :results verbatim
-cd ${NOBACKUP}
-export SINGULARITY_CACHEDIR="${NOBACKUP}/.singularity"
-export SINGULARITY_TMPDIR="${NOBACKUP}/.singularity"
-#+end_src
-
-WARNING: When mounting =/hier_input_files=, links therein need to be resolved *inside* the singularity container. So a file that appears as =/hier_input_files/foo= but is actually a link to =/discover/nobackup/user/path/to/bar.nc= needs to have =/discover/nobackup/user/path/to= accessible from inside the container. Hence, several hard-coded =bind= options are used below.
-
-#+begin_src bash :exports both :results verbatim
-module load singularity/4.3.0
-
-# local is symlinked to place with sufficient quota
-mkdir -p ~/local/VM 
-singularity build --sandbox ~/local/VM/modelE_gfortran14 docker://mankoff/modele:gfortran14
-
-# from DECKS
-MODELE_SRC=$(readlink -f $(pwd)/..)
-MODELE_SUPPORT=${HOME}/data/ModelE_Support
-GCMSEARCHPATH=${MODELE_SUPPORT}/hier_input_files/
-
-singularity exec \
-  --bind ${MODELE_SRC}:/modelE \
-  --bind ~/.modelErc.apptainer:/modelE/modelErc \
-  --bind ${HOME}/projects/GISS/tmp/:/gpfsm \
-  --bind ${MODELE_SUPPORT}:/ModelE_Support \
-  --bind ${GCMSEARCHPATH}/:/hier_input_files/ \
-  --bind /discover/nobackup/mkelley5/prod_input_files:/discover/nobackup/mkelley5/prod_input_files \
-  --bind /discover/nobackup/projects/giss/prod_input_files/:/discover/nobackup/projects/giss/prod_input_files/ \
-  --bind /discover/nobackup/projects/giss_ana/pub/Ent_TBM/EntGVSD/entgvsd_v1/entgvsd_v1.1/2HX2/soilalbedo/fill/:/discover/nobackup/projects/giss_ana/pub/Ent_TBM/EntGVSD/entgvsd_v1/entgvsd_v1.1/2HX2/soilalbedo/fill/ \
-  --compat \
-  ~/local/VM/modelE_gfortran14 \
-  bash
-
-cd /modelE/decks
-RUNNAME=E3_001
-
-# this may need to be run outside of the container
-make rundeck RUNSEEDS=AOLite,year2000 RUN=${RUNNAME} OVERWRITE=YES
-
-make clean RUN=${RUNNAME}
-
-# compile for debugging
-make -j setup RUN=${RUNNAME} COMPILE_WITH_TRAPS=YES EXTRA_FFLAGS="-g -O0 -traceback -fpe0 -I/opt/io/include -gdwarf-4 -debug minimal -diag-disable=10448 " EXTRA_LFLAGS="-g -O0"  > >(tee ${RUNNAME}.compile.out) 2> >(tee ${RUNNAME}.compile.err >&2); mv ${RUNNAME}.compile.{out,err} ${RUNNAME}/
-
-# compile for fast run
-make -j setup RUN=${RUNNAME} COMPILE_WITH_TRAPS=NO EXTRA_FFLAGS="-O2 -I/opt/io/include " EXTRA_LFLAGS="-O2" > >(tee ${RUNNAME}.compile.out) 2> >(tee ${RUNNAME}.compile.err >&2); mv ${RUNNAME}.compile.{out,err} ${RUNNAME}/
-
-# run...
-../exec/runE ${RUNNAME} -cold-restart -np 2 # login node, only 1 hour and 2 cores.
-#+end_src
