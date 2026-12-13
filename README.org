@@ -1,11 +1,9 @@
 
 * Table of contents                               :toc_3:noexport:
 - [[#introduction][Introduction]]
+  - [[#note-on-discover][Note on discover]]
 - [[#build-image][Build image]]
-  - [[#build-docker-images-with-docker][Build docker images with docker]]
   - [[#test][Test]]
-  - [[#push][Push]]
-  - [[#convert-docker-images-to-apptainer-sandboxes][Convert Docker images to Apptainer sandboxes]]
 - [[#compile-and-run-modele][Compile and run modelE]]
   - [[#modelerc][modelErc]]
   - [[#internal-manual-commands][Internal manual commands]]
@@ -26,54 +24,70 @@
 + The images contain all the tools needed to compile and run ModelE including a compiler, =netcdf=, and debugging tools including =gdb= and =tmpi=.
 + ModelE source code and ModelE_Support (input files) are assumed to be on the host computer, and accessed via mount points.
 
+** Note on discover
+
++ https://www.nccs.nasa.gov/nccs-users/instructional/containers
+
+Pulling down images takes space, don't do it in =~/=
+
+#+begin_src bash :exports both :results verbatim
+cd ${NOBACKUP}
+export SINGULARITY_CACHEDIR="${NOBACKUP}/.singularity"
+export SINGULARITY_TMPDIR="${NOBACKUP}/.singularity"
+#+end_src
+
++ In the code below =~/local= is a folder symlinked to a location with no quota issues.
+
++ WARNING: When mounting =/hier_input_files=, links therein need to be resolved *inside* the singularity container. So a file that appears as =/hier_input_files/foo= but is actually a link to =/discover/nobackup/user/path/to/bar.nc= needs to have =/discover/nobackup/user/path/to= accessible from inside the container. Hence, several hard-coded =bind= options are used below.
+
+Access singularity on discover with,
+
+#+begin_src bash :exports both :results verbatim
+module load singularity/4.3.0
+#+end_src
+
 * Build image
 
-** Build docker images with docker
-
+Build images with docker.
 
 #+BEGIN_SRC bash :exports both
-docker build -t modele -f Dockerfile.ifort-2021 .
-docker tag modele mankoff/modele:ifort
+docker build -t modele -f Dockerfile.debian_trixie .
+docker tag modele mankoff/modele:gfortran14
+
+# Optionally, share
+docker login -u "user" -p "pass" docker.io
+docker push mankoff/modele:gfortran14
+#+END_SRC
+
++ See: https://hub.docker.com/r/mankoff/modele
+
+and then convert to Apptainer
+
+#+BEGIN_SRC bash
+module load singularity/4.3.0 # if on discover
+mkdir -p ~/local/VM
+
+# Build Apptainer sandbox from local Docker images
+singularity build --fix-perms --sandbox ~/local/VM/modelE_gfortran14 docker-daemon://mankoff/modele:gfortran14
+
+# Build Apptainer sandbox from remote Docker images
+singularity build --fix-perms --sandbox ~/local/VM/modelE_gfortran14 docker://mankoff/modele:gfortran14
 #+END_SRC
 
 ** Test
 
 #+begin_src bash :exports both
-# run it with default CMD
-docker run -it mankoff/modele:ifort
+singularity exec ~/local/VM/modelE_gfortran14 gfortran --version
 
-# run it with custom command
-docker run -it mankoff/modele:ifort bash -c "for i in \$(seq -w 10); do echo hello \$i; done"
-docker run -it mankoff/modele:ifort bash -c "mpirun -np 8 -genv I_MPI_PIN_DOMAIN=core hostname"
+singularity exec ~/local/VM/modelE_gfortran14 bash -c "mpirun -np 8 hostname"
 
-# run interactively
-docker run -it mankoff/modele:ifort bash
+# Enter the container, work interactively
+singularity exec ~/local/VM/modelE_gfortran14 bash
+echo $MODELERC
+pwd
+ls
 exit
 #+end_src
-
-** Push
-
-+ Deploy for sharing
-
-#+BEGIN_SRC bash :exports both
-docker login -u "user" -p "pass" docker.io
-docker push mankoff/modele:ifort
-#+END_SRC
-
-+ https://hub.docker.com/r/mankoff/modele
-
-** Convert Docker images to Apptainer sandboxes
-
-#+BEGIN_SRC bash
-module load singularity/4.3.0 # if on discover
-mkdir -p local/apptainer
-
-# Build Apptainer sandbox from local Docker images
-singularity build --fix-perms --sandbox ~/local/apptainer/modelE_ifort docker-daemon://mankoff/modele:ifort
-
-# Build Apptainer sandbox from remote Docker images
-singularity build --fix-perms --sandbox ~/local/apptainer/modelE_ifort docker://mankoff/modele:ifort
-#+END_SRC
 
 * Compile and run modelE
 
@@ -81,8 +95,8 @@ singularity build --fix-perms --sandbox ~/local/apptainer/modelE_ifort docker://
 
 + Expected at =~/.modelErc.apptainer=
 + Warning: COMPILER line needs to match compiler in the container
-  + =intel= if using =modelE_ifort=
-  + =ifx= etc. if using a different image
+  + =gfortran= if using =modelE_gfortran14=
+  + =intel=, =ifx= etc. if using a different image
 
 #+BEGIN_SRC bash :exports results :results verbatim :wrap src bash
 cat ~/.modelErc.apptainer
@@ -108,17 +122,20 @@ EXECDIR=/ModelE_Support/exec
 SAVEDISK=/ModelE_Support/huge_space
 
 ## External libraries ##
-NETCDFLIBDIR=/opt/io/lib
-# PnetCDF is NOT in the image
-# PNETCDFHOME=
-# PNETCDFLIBDIR=
+NETCDFHOME=/usr
+NETCDFLIBDIR=/usr/lib/x86_64-linux-gnu
+
+PNETCDFHOME=/usr
+PNETCDFLIBDIR=/usr/lib/x86_64-linux-gnu
+# FFLAGS="-I/usr/include/x86_64-linux-gnu" and OPTS_dd2d = NC_IO=PNETCDF in .R
+
 MPI=YES
-MPIDISTR=intel
-MPIDIR=/opt/intel/oneapi/mpi/latest
-MPILIBDIR=/opt/intel/oneapi/mpi/latest/lib
-MPIINCLUDEDIR=/opt/intel/oneapi/mpi/latest/include
+MPIDISTR=openmpi
+MPIDIR=/usr
+MPILIBDIR=/usr/lib/x86_64-linux-gnu/openmpi/lib
+MPIINCLUDEDIR=/usr/lib/x86_64-linux-gnu/openmpi/include/
 ABI=64
-COMPILER=intel
+COMPILER=gfortran
 
 ## General User Preferences ##
 MAILTO=
@@ -143,7 +160,6 @@ MODELE_SUPPORT=${HOME}/data/ModelE_Support
 GCMSEARCHPATH=${HOME}/data/ModelE_Support/hier_input_files
 
 export SINGULARITYENV_cmd="$cmd"   # or SINGULARITYENV_cmd on newer Singularity
-export SINGULARITYENV_MODELERC="/modelE/modelErc"   # or SINGULARITYENV_cmd on newer Singularity
 singularity \
   exec \
   --bind ${MODELE_SRC}:/modelE \
@@ -154,7 +170,7 @@ singularity \
   --bind ${MODELE_SUPPORT}/prod_input_files/:${HOME}/data/ModelE_Support/prod_input_files \
   --compat \
   --pwd "${RUNDIR_REAL}" \
-  ${HOME}/local/apptainer/modelE_ifort \
+  ${HOME}/local/VM/modelE_gfortran14 \
   bash
 #+end_src
 
@@ -163,12 +179,7 @@ singularity \
 #+begin_src screen
 cd /modelE/decks/
 
-# compile rdex
-# (cd ../rdex && ifx rdex.f90 -o rdex && cp rdex /ModelE_Support/exec)
-
 RUNNAME=E3_001
-
-## might have to do this step outside the container
 make rundeck RUNSEEDS=AOLite,year2000 RUN=${RUNNAME} OVERWRITE=YES
 
 # fetch input files for this run
@@ -178,10 +189,10 @@ make rundeck RUNSEEDS=AOLite,year2000 RUN=${RUNNAME} OVERWRITE=YES
 make clean RUN=${RUNNAME}
 
 # compile for debugging
-make -j setup RUN=${RUNNAME} COMPILE_WITH_TRAPS=YES EXTRA_FFLAGS="-g -O0 -traceback -fpe0 -I/opt/io/include -gdwarf-4 -debug minimal -diag-disable=10448 " EXTRA_LFLAGS="-g -O0"  > >(tee ${RUNNAME}.compile.out) 2> >(tee ${RUNNAME}.compile.err >&2); mv ${RUNNAME}.compile.{out,err} ${RUNNAME}/
+make -j setup RUN=${RUNNAME} COMPILE_WITH_TRAPS=YES EXTRA_FFLAGS="-g -O0  -fallow-argument-mismatch -I/usr/include/x86_64-linux-gnu " EXTRA_LFLAGS="-g -O0"  > >(tee ${RUNNAME}.compile.out) 2> >(tee ${RUNNAME}.compile.err >&2); mv ${RUNNAME}.compile.{out,err} ${RUNNAME}/
 
 # compile for fast run
-make -j setup RUN=${RUNNAME} COMPILE_WITH_TRAPS=NO EXTRA_FFLAGS="-O2 -I/opt/io/include " EXTRA_LFLAGS="-O2" > >(tee ${RUNNAME}.compile.out) 2> >(tee ${RUNNAME}.compile.err >&2); mv ${RUNNAME}.compile.{out,err} ${RUNNAME}/
+make -j setup RUN=${RUNNAME} COMPILE_WITH_TRAPS=NO EXTRA_FFLAGS="-O2 -fallow-argument-mismatch -I/usr/include/x86_64-linux-gnu " EXTRA_LFLAGS="-O2" > >(tee ${RUNNAME}.compile.out) 2> >(tee ${RUNNAME}.compile.err >&2); mv ${RUNNAME}.compile.{out,err} ${RUNNAME}/
 #+end_src
 
 *** Run
@@ -205,6 +216,8 @@ br model/LANDICE_DRV.f:97
 # debug multi process
 pkill tmux; (cd ${RUNNAME}; ./${RUNNAME}ln; mpich=1 tmpi 8 gdb --args ${RUNNAME}.bin -i I -cold-restart)
 br model/LANDICE_DRV.f:97
+
+# exit container
 #+END_SRC
 
 #+RESULTS:
@@ -257,7 +270,7 @@ singularity \
   --bind ${MODELE_SUPPORT}/prod_input_files/:${HOME}/data/ModelE_Support/prod_input_files \
   --compat \
   --pwd /modelE/decks \
-  ${HOME}/local/apptainer/modelE_ifort \
+  ${HOME}/local/VM/modelE_gfortran14 \
   bash -c 'eval "${cmd}"'
 #+end_src
 
@@ -275,7 +288,7 @@ singularity \
   --bind ${MODELE_SUPPORT}/prod_input_files/:${HOME}/data/ModelE_Support/prod_input_files \
   --compat \
   --pwd /modelE/decks \
-  ${HOME}/local/apptainer/modelE_ifort \
+  ${HOME}/local/VM/modelE_gfortran14 \
   bash -c 'eval "${cmd}"'
 #+END_SRC
 
@@ -299,8 +312,8 @@ WARNING: When mounting =/hier_input_files=, links therein need to be resolved *i
 module load singularity/4.3.0
 
 # local is symlinked to place with sufficient quota
-mkdir -p ~/local/apptainer 
-singularity build --sandbox ~/local/apptainer/modelE_ifort docker://mankoff/modele:ifort
+mkdir -p ~/local/VM 
+singularity build --sandbox ~/local/VM/modelE_gfortran14 docker://mankoff/modele:gfortran14
 
 # from DECKS
 MODELE_SRC=$(readlink -f $(pwd)/..)
@@ -317,7 +330,7 @@ singularity exec \
   --bind /discover/nobackup/projects/giss/prod_input_files/:/discover/nobackup/projects/giss/prod_input_files/ \
   --bind /discover/nobackup/projects/giss_ana/pub/Ent_TBM/EntGVSD/entgvsd_v1/entgvsd_v1.1/2HX2/soilalbedo/fill/:/discover/nobackup/projects/giss_ana/pub/Ent_TBM/EntGVSD/entgvsd_v1/entgvsd_v1.1/2HX2/soilalbedo/fill/ \
   --compat \
-  ~/local/apptainer/modelE_ifort \
+  ~/local/VM/modelE_gfortran14 \
   bash
 
 cd /modelE/decks
