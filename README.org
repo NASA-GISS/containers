@@ -148,7 +148,6 @@ DECKDIR=$(pwd); [[ $(basename "$DECKDIR") == "decks" ]] || echo "ERROR not in de
 MODELE_SRC=$(readlink -f ${DECKDIR}/..)
 MODELE_SUPPORT=${HOME}/data/ModelE_Support
 GCMSEARCHPATH=${MODELE_SUPPORT}/hier_input_files
-RUNDIR_REAL=$(readlink -f ${DECKDIR}/${RUNNAME})
 
 MODELE_SUPPORT=${HOME}/data/ModelE_Support
 GCMSEARCHPATH=${HOME}/data/ModelE_Support/hier_input_files
@@ -160,10 +159,9 @@ apptainer \
   --bind ~/.modelErc.apptainer:/modelE/modelErc \
   --bind ${MODELE_SUPPORT}:/ModelE_Support \
   --bind ${GCMSEARCHPATH}/:/hier_input_files/ \
-  --bind ${RUNDIR_REAL}/:${RUNDIR_REAL} \
   --bind ${MODELE_SUPPORT}/prod_input_files/:${HOME}/data/ModelE_Support/prod_input_files \
   --compat \
-  --pwd "${RUNDIR_REAL}" \
+  --pwd "/modelE/decks" \
   ${HOME}/local/VM/modelE_gfortran14 \
   bash
 #+end_src
@@ -232,14 +230,13 @@ apptainer \
   --bind ~/.modelErc.apptainer:/modelE/modelErc \
   --bind ${MODELE_SUPPORT}:/ModelE_Support \
   --bind ${GCMSEARCHPATH}/:/hier_input_files/ \
-  --bind ${RUNDIR_REAL}/:${RUNDIR_REAL} \
   --bind ${HOME}/local/src/gdb-fortran-tools:/gdb-fortran-tools \
   --bind ${HOME}/.gdbinit:${HOME}/.gdbinit \
   --bind ${MODELE_SUPPORT}/prod_input_files/:${HOME}/data/ModelE_Support/prod_input_files \
   --compat \
   --env DISPLAY="$DISPLAY" \
   --env XAUTHORITY=/tmp/.Xauthority \
-  --pwd "${RUNDIR_REAL}" \
+  --pwd "/modelE/decks" \
   ${HOME}/local/VM/modelE_gfortran14 \
   bash
 
@@ -275,7 +272,6 @@ DECKDIR=$(pwd); [[ $(basename "$DECKDIR") == "decks" ]] || echo "ERROR not in de
 MODELE_SRC=$(readlink -f ${DECKDIR}/..)
 MODELE_SUPPORT=${HOME}/data/ModelE_Support
 GCMSEARCHPATH=${MODELE_SUPPORT}/hier_input_files
-RUNDIR_REAL=$(readlink -f ${DECKDIR}/${RUNNAME})
 
 RUNNAME=E3_003
 make rundeck RUNSEEDS=AOLite,year2000 RUN=${RUNNAME} OVERWRITE=YES

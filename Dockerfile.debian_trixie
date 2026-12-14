@@ -47,7 +47,7 @@ WORKDIR /home/user
 USER user
 
 ENV MODELERC=/modelE/modelErc
-ENV GFT_DIR=/gdb_fortran_tools
+ENV GFT_DIR=/gdb-fortran-tools
 
 # CMD ["/usr/bin/bash", "--version"]
 CMD ["gfortran", "--version"]
