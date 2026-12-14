@@ -11,6 +11,7 @@
     - [[#compile][Compile]]
     - [[#run][Run]]
     - [[#debug][Debug]]
+    - [[#graphical-debugging][Graphical debugging]]
   - [[#from-host][From host]]
     - [[#compile-and-run-using-helper-scripts][Compile and run using helper scripts]]
     - [[#compile-and-run-without-helper-scripts][Compile and run without helper scripts]]
@@ -142,7 +143,7 @@ VERBOSE_OUTPUT=YES
 
 *** Enter container
 
-#+begin_src screen
+#+begin_src bash
 DECKDIR=$(pwd); [[ $(basename "$DECKDIR") == "decks" ]] || echo "ERROR not in decks folder"
 MODELE_SRC=$(readlink -f ${DECKDIR}/..)
 MODELE_SUPPORT=${HOME}/data/ModelE_Support
@@ -169,7 +170,7 @@ apptainer \
 
 *** Compile
 
-#+begin_src screen
+#+begin_src bash
 cd /modelE/decks/
 
 RUNNAME=E3_001
@@ -213,7 +214,42 @@ br model/LANDICE_DRV.f:97
 # exit container
 #+END_SRC
 
-#+RESULTS:
+*** Graphical debugging
+
+Compare this =apptainer= launch with the previous one without graphical debugging. Additions include:
++ Binding =x11= files and sockets for display
++ Binding =gdb_fortran_tools= installed from https://github.com/mankoff/gdb_fortran_tools and found at =${HOME}/local/src=. It can be anywhere outside the container (update the location) but must be bound to =/gdb-fortran-tools= in the container, or update =GFT_DIR= in the container if bound elsewhere.
++ Binding =~/.gdbinit= to load =gdb_fortran_tools=
+
+#+BEGIN_SRC bash :exports both
+XAUTH=${XAUTHORITY:-$HOME/.Xauthority}
+
+apptainer \
+  exec \
+  --bind /tmp/.X11-unix \
+  --bind "$XAUTH:/tmp/.Xauthority:ro" \
+  --bind ${MODELE_SRC}:/modelE \
+  --bind ~/.modelErc.apptainer:/modelE/modelErc \
+  --bind ${MODELE_SUPPORT}:/ModelE_Support \
+  --bind ${GCMSEARCHPATH}/:/hier_input_files/ \
+  --bind ${RUNDIR_REAL}/:${RUNDIR_REAL} \
+  --bind ${HOME}/local/src/gdb-fortran-tools:/gdb-fortran-tools \
+  --bind ${HOME}/.gdbinit:${HOME}/.gdbinit \
+  --bind ${MODELE_SUPPORT}/prod_input_files/:${HOME}/data/ModelE_Support/prod_input_files \
+  --compat \
+  --env DISPLAY="$DISPLAY" \
+  --env XAUTHORITY=/tmp/.Xauthority \
+  --pwd "${RUNDIR_REAL}" \
+  ${HOME}/local/VM/modelE_gfortran14 \
+  bash
+
+cd /modelE/decks
+RUNNAME=E3_001
+pkill tmux; (cd ${RUNNAME}; ./${RUNNAME}ln; mpich=1 tmpi 4 gdb --args ${RUNNAME}.bin -i I -cold-restart)
+br model/ATM_COM.f:299
+r
+imshow zatmo(:,:)
+#+END_SRC
 
 ** From host
 
@@ -234,7 +270,7 @@ sbatch --job-name=${RUNNAME} eesubmit.sh ${RUNNAME}
 
 *** Compile and run without helper scripts
 
-#+begin_src screen
+#+begin_src bash
 DECKDIR=$(pwd); [[ $(basename "$DECKDIR") == "decks" ]] || echo "ERROR not in decks folder"
 MODELE_SRC=$(readlink -f ${DECKDIR}/..)
 MODELE_SUPPORT=${HOME}/data/ModelE_Support
