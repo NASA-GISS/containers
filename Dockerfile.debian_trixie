@@ -13,7 +13,7 @@ RUN apt-get -y update && apt-get install -y --no-install-recommends --no-install
       libnetcdf-dev \
       libpnetcdf-dev \
       libnetcdff-dev \
-      ca-certificates curl make tmux wget \
+      ca-certificates curl git make tmux wget \
       python3 python3-numpy python3-matplotlib python3-tk \
       xauth x11-apps \
       libx11-6 libxext6 libxrender1 libxtst6 \

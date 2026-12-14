@@ -102,18 +102,21 @@ cat ~/.modelErc.apptainer
 # for modelE for use with Docker or Apptainer images. Paths can be
 # anywhere on the host, but will be mounted internally with
 #
-#  --bind /pat/on/host:/path/in/container/
+#  --bind /path/on/host:/path/in/container/
 #
 # Warning: links outside the container cannot be followed, so some
 # complex binds may be reqeuired so that links in hier_input_files
-# appear in the container.
+# appear in the container. The easiest way to address this is to mount
+# at the highest level possible, i.e., /:/, would solve everything,
+# although overriding / is not allowed.
 
 ## Directory structure ##
-DECKS_REPOSITORY=/ModelE_Support/prod_decks
-CMRUNDIR=/ModelE_Support/prod_runs
-GCMSEARCHPATH=/hier_input_files # E3
-EXECDIR=/ModelE_Support/exec
-SAVEDISK=/ModelE_Support/huge_space
+DECKS_REPOSITORY=/home/kdm/data/ModelE_Support/prod_decks
+CMRUNDIR=/home/kdm/data/ModelE_Support/prod_runs
+#GCMSEARCHPATH=/home/kdm/data/ModelE_Support/prod_input_files
+GCMSEARCHPATH=/home/kdm/data/ModelE_Support/hier_input_files
+EXECDIR=/home/kdm/data/ModelE_Support/exec
+SAVEDISK=/home/kdm/data/ModelE_Support/huge_space
 
 ## External libraries ##
 NETCDFHOME=/usr
@@ -145,23 +148,19 @@ VERBOSE_OUTPUT=YES
 
 #+begin_src bash
 DECKDIR=$(pwd); [[ $(basename "$DECKDIR") == "decks" ]] || echo "ERROR not in decks folder"
-MODELE_SRC=$(readlink -f ${DECKDIR}/..)
+source ~/.modelErc.apptainer ; [[ ${SAVEDISK:-} ]] || echo "Error: SAVEDISK not set in ~/modelErc.apptainer"
+APPTMP=${SAVEDISK}/apptmp/ && mkdir -p ${APPTMP}
 MODELE_SUPPORT=${HOME}/data/ModelE_Support
-GCMSEARCHPATH=${MODELE_SUPPORT}/hier_input_files
-
-MODELE_SUPPORT=${HOME}/data/ModelE_Support
-GCMSEARCHPATH=${HOME}/data/ModelE_Support/hier_input_files
 
 export APPTAINERENV_cmd="$cmd"
 apptainer \
   exec \
-  --bind ${MODELE_SRC}:/modelE \
+  --bind ${HOME}:${HOME} \
+  --bind ${MODELE_SUPPORT}:${MODELE_SUPPORT} \
+  --bind ${SAVEDISK}/apptmp:/tmp \
   --bind ~/.modelErc.apptainer:/modelE/modelErc \
-  --bind ${MODELE_SUPPORT}:/ModelE_Support \
-  --bind ${GCMSEARCHPATH}/:/hier_input_files/ \
-  --bind ${MODELE_SUPPORT}/prod_input_files/:${HOME}/data/ModelE_Support/prod_input_files \
   --compat \
-  --pwd "/modelE/decks" \
+  --pwd "$(pwd)" \
   ${HOME}/local/VM/modelE_gfortran14 \
   bash
 #+end_src
@@ -169,8 +168,6 @@ apptainer \
 *** Compile
 
 #+begin_src bash
-cd /modelE/decks/
-
 RUNNAME=E3_001
 make rundeck RUNSEEDS=AOLite,year2000 RUN=${RUNNAME} OVERWRITE=YES
 
@@ -178,7 +175,7 @@ make rundeck RUNSEEDS=AOLite,year2000 RUN=${RUNNAME} OVERWRITE=YES
 # WARNING: This step not automated or scriptable yet.
 # ../exec/get_input_data -w ${RUNNAME} /ModelE_Support/prod_input_files/
 
-make clean RUN=${RUNNAME}
+make clean RUN=${RUNNAME} # or: [[ $(basename $(pwd)) == "decks" ]] && git clean -fdx ../model
 
 # compile for debugging
 make -j setup RUN=${RUNNAME} COMPILE_WITH_TRAPS=YES EXTRA_FFLAGS="-g -O0  -fallow-argument-mismatch -I/usr/include/x86_64-linux-gnu " EXTRA_LFLAGS="-g -O0"  > >(tee ${RUNNAME}.compile.out) 2> >(tee ${RUNNAME}.compile.err >&2); mv ${RUNNAME}.compile.{out,err} ${RUNNAME}/
@@ -224,23 +221,21 @@ XAUTH=${XAUTHORITY:-$HOME/.Xauthority}
 
 apptainer \
   exec \
+  --bind ${HOME}:${HOME} \
+  --bind ${MODELE_SUPPORT}:${MODELE_SUPPORT} \
+  --bind ${SAVEDISK}/apptmp:/tmp \
+  --bind ~/.modelErc.apptainer:/modelE/modelErc \
+  --compat \
+  --pwd "$(pwd)" \
   --bind /tmp/.X11-unix \
   --bind "$XAUTH:/tmp/.Xauthority:ro" \
-  --bind ${MODELE_SRC}:/modelE \
-  --bind ~/.modelErc.apptainer:/modelE/modelErc \
-  --bind ${MODELE_SUPPORT}:/ModelE_Support \
-  --bind ${GCMSEARCHPATH}/:/hier_input_files/ \
   --bind ${HOME}/local/src/gdb-fortran-tools:/gdb-fortran-tools \
-  --bind ${HOME}/.gdbinit:${HOME}/.gdbinit \
-  --bind ${MODELE_SUPPORT}/prod_input_files/:${HOME}/data/ModelE_Support/prod_input_files \
   --compat \
   --env DISPLAY="$DISPLAY" \
   --env XAUTHORITY=/tmp/.Xauthority \
-  --pwd "/modelE/decks" \
   ${HOME}/local/VM/modelE_gfortran14 \
   bash
 
-cd /modelE/decks
 RUNNAME=E3_001
 pkill tmux; (cd ${RUNNAME}; ./${RUNNAME}ln; mpich=1 tmpi 4 gdb --args ${RUNNAME}.bin -i I -cold-restart)
 br model/ATM_COM.f:299
@@ -269,9 +264,9 @@ sbatch --job-name=${RUNNAME} eesubmit.sh ${RUNNAME}
 
 #+begin_src bash
 DECKDIR=$(pwd); [[ $(basename "$DECKDIR") == "decks" ]] || echo "ERROR not in decks folder"
-MODELE_SRC=$(readlink -f ${DECKDIR}/..)
+source ~/.modelErc.apptainer ; [[ ${SAVEDISK:-} ]] || echo "Error: SAVEDISK not set in ~/modelErc.apptainer"
+APPTMP=${SAVEDISK}/apptmp/ && mkdir -p ${APPTMP}
 MODELE_SUPPORT=${HOME}/data/ModelE_Support
-GCMSEARCHPATH=${MODELE_SUPPORT}/hier_input_files
 
 RUNNAME=E3_003
 make rundeck RUNSEEDS=AOLite,year2000 RUN=${RUNNAME} OVERWRITE=YES
@@ -287,13 +282,12 @@ cmd=" \
 export APPTAINERENV_cmd="$cmd"
 apptainer \
   exec \
-  --bind ${MODELE_SRC}:/modelE \
+  --bind ${HOME}:${HOME} \
+  --bind ${MODELE_SUPPORT}:${MODELE_SUPPORT} \
+  --bind ${SAVEDISK}/apptmp:/tmp \
   --bind ~/.modelErc.apptainer:/modelE/modelErc \
-  --bind ${MODELE_SUPPORT}:/ModelE_Support \
-  --bind ${GCMSEARCHPATH}/:/hier_input_files/ \
-  --bind ${MODELE_SUPPORT}/prod_input_files/:${HOME}/data/ModelE_Support/prod_input_files \
   --compat \
-  --pwd /modelE/decks \
+  --pwd "$(pwd)" \
   ${HOME}/local/VM/modelE_gfortran14 \
   bash -c 'eval "${cmd}"'
 #+end_src
@@ -301,17 +295,18 @@ apptainer \
 *** Run with runE
 
 #+BEGIN_SRC bash :exports both :exports both :results verbatim
+DECKDIR=$(pwd); [[ $(basename "$DECKDIR") == "decks" ]] || echo "ERROR not in decks folder"
+MODELE_SUPPORT=${HOME}/data/ModelE_Support
+
 cmd="../exec/runE ${RUNNAME} -cold-restart -np 8"
 export APPTAINERENV_cmd="$cmd"   # or APPTAINERENV_cmd on newer Apptainer
 apptainer \
   exec \
-  --bind ${MODELE_SRC}:/modelE \
+  --bind ${HOME}:${HOME} \
+  --bind ${MODELE_SUPPORT}:${MODELE_SUPPORT} \
   --bind ~/.modelErc.apptainer:/modelE/modelErc \
-  --bind ${MODELE_SUPPORT}:/ModelE_Support \
-  --bind ${GCMSEARCHPATH}/:/hier_input_files/ \
-  --bind ${MODELE_SUPPORT}/prod_input_files/:${HOME}/data/ModelE_Support/prod_input_files \
   --compat \
-  --pwd /modelE/decks \
+  --pwd "$(pwd)" \
   ${HOME}/local/VM/modelE_gfortran14 \
   bash -c 'eval "${cmd}"'
 #+END_SRC
