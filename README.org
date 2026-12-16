@@ -230,6 +230,8 @@ apptainer \
   --bind /tmp/.X11-unix \
   --bind "$XAUTH:/tmp/.Xauthority:ro" \
   --bind ${HOME}/local/src/gdb-fortran-tools:/gdb-fortran-tools \
+  --bind ${HOME}/.gdbinit:${HOME}/.gdbinit \
+  --bind ${HOME}/.gdb_history:${HOME}/.gdb_history \
   --compat \
   --env DISPLAY="$DISPLAY" \
   --env XAUTHORITY=/tmp/.Xauthority \
