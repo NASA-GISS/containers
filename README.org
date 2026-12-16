@@ -14,8 +14,7 @@
     - [[#graphical-debugging][Graphical debugging]]
   - [[#from-host][From host]]
     - [[#compile-and-run-using-helper-scripts][Compile and run using helper scripts]]
-    - [[#compile-and-run-without-helper-scripts][Compile and run without helper scripts]]
-    - [[#run-with-rune][Run with runE]]
+    - [[#compile-without-helper-script][Compile without helper script]]
 
 * Introduction
 
@@ -254,15 +253,16 @@ Compile
 # from Decks folder
 export RUNNAME=E3_002
 make rundeck RUNSEEDS=AOLite,year2000 RUN=${RUNNAME} OVERWRITE=YES
-eecompile.sh apptainer fast
+eecompile.sh -r ${RUNNAME} --fast
 #+END_SRC
 
 Run
 #+BEGIN_SRC bash
-sbatch --job-name=${RUNNAME} eesubmit.sh ${RUNNAME}
+eesubmit.sh -r ${RUNNAME}
+eesubmit.sh -r ${RUNNAME} --debug=cold # multi threaded debugging in tmpi
 #+END_SRC
 
-*** Compile and run without helper scripts
+*** Compile without helper script
 
 #+begin_src bash
 DECKDIR=$(pwd); [[ $(basename "$DECKDIR") == "decks" ]] || echo "ERROR not in decks folder"
@@ -293,22 +293,3 @@ apptainer \
   ${HOME}/local/VM/modelE_gfortran14 \
   bash -c 'eval "${cmd}"'
 #+end_src
-
-*** Run with runE
-
-#+BEGIN_SRC bash :exports both :exports both :results verbatim
-DECKDIR=$(pwd); [[ $(basename "$DECKDIR") == "decks" ]] || echo "ERROR not in decks folder"
-MODELE_SUPPORT=${HOME}/data/ModelE_Support
-
-cmd="../exec/runE ${RUNNAME} -cold-restart -np 8"
-export APPTAINERENV_cmd="$cmd"   # or APPTAINERENV_cmd on newer Apptainer
-apptainer \
-  exec \
-  --bind ${HOME}:${HOME} \
-  --bind ${MODELE_SUPPORT}:${MODELE_SUPPORT} \
-  --bind ~/.modelErc.apptainer:/modelE/modelErc \
-  --compat \
-  --pwd "$(pwd)" \
-  ${HOME}/local/VM/modelE_gfortran14 \
-  bash -c 'eval "${cmd}"'
-#+END_SRC
